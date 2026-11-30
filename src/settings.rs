@@ -32,8 +32,8 @@ impl Engine {
         Engine::Yandex,
     ];
 
-    /// Henüz seçim yapılmamışken kullanılan motor.
-    pub const FALLBACK: Engine = Engine::DuckDuckGo;
+    /// Ayarlardan başka motor seçilmemişse kullanılan motor.
+    pub const FALLBACK: Engine = Engine::Google;
 
     /// Ayar dosyasında ve başlangıç sayfasında kullanılan kimlik.
     pub fn id(self) -> &'static str {

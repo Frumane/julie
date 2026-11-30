@@ -252,6 +252,8 @@ pub enum UserEvent {
     /// Başlangıç sayfasından (sekme kimliği ile) gelen mesaj.
     StartPage(u64, start_page::Message),
     TitleChanged(u64, String),
+    /// Yeni sekme için yedek başlangıç sayfasını hazırla.
+    PrepareSpare,
     /// Sekmede engellenen istek sayısı değişti.
     BlockedCountChanged(u64),
     /// Engelleyiciyi geçerli sitede aç/kapat.

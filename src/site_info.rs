@@ -167,6 +167,26 @@ pub fn shown_url(url: &str) -> String {
     }
 }
 
+/// Adres çubuğunda gösterilecek metin: Julie'nin kendi sayfaları
+/// `julie://ad` biçiminde (`http://julie.fly/` → `julie://fly`).
+pub fn address_text(url: &str) -> String {
+    let shown = shown_url(url);
+    if shown != url || address::internal_page(url).is_none() {
+        return shown;
+    }
+    match url.strip_prefix("http://julie.") {
+        Some(rest) => {
+            let rest = match rest.split_once('/') {
+                Some((name, "")) => name.to_string(),
+                Some((name, path)) => format!("{name}/{path}"),
+                None => rest.to_string(),
+            };
+            format!("julie://{rest}")
+        }
+        None => shown,
+    }
+}
+
 /// İki adres aynı sayfa mı (http/https ve sondaki `/` farkı önemsiz):
 /// şifreliye çevrilen adres asıl adresle eşleşsin.
 pub fn same_page(a: &str, b: &str) -> bool {
@@ -247,6 +267,26 @@ mod tests {
         assert_eq!(
             security_of("http://julie.error/?kind=dns&url=x", false),
             Security::None
+        );
+    }
+
+    #[test]
+    fn internal_pages_show_as_julie_urls() {
+        assert_eq!(address_text("http://julie.fly/"), "julie://fly");
+        assert_eq!(
+            address_text("http://julie.settings/#search"),
+            "julie://settings/#search"
+        );
+        assert_eq!(address_text("https://a.com/"), "https://a.com/");
+        // Hata sayfasında açılamayan adres görünür.
+        assert_eq!(
+            address_text("http://julie.error/?kind=dns&url=https%3A%2F%2Fa.com%2F"),
+            "https://a.com/"
+        );
+        // Julie'ye benzeyen site adı değişmez.
+        assert_eq!(
+            address_text("http://julie.example.com/"),
+            "http://julie.example.com/"
         );
     }
 
