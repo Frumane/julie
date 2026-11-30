@@ -2439,6 +2439,8 @@ fn rail(b: &mut Builder, model: &Model, w: f32, h: f32) {
 /// Bundan dar sekmelerde başlık yazılmaz, yalnızca ikon (ya da kapatma
 /// düğmesi) görünür.
 const COMPACT_TAB_W: f32 = 56.0;
+/// Bundan dar sekmelerde kapatma düğmesi yalnızca açık sekmede çıkar.
+const NARROW_TAB_W: f32 = 110.0;
 
 fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
     let m = b.theme.metrics;
@@ -2513,10 +2515,14 @@ fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
             b.hover_bg(r, m.radius, Target::Tab(i));
         }
         b.hit(r.intersect(&area), Target::Tab(i));
-        // Dar sekme: yalnızca ikon; açık (ya da üstüne gelinen) sekmede
-        // ikonun yerine kapatma düğmesi, sekme her genişlikte kapatılabilsin.
+        // Çok dar sekme: yalnızca ikon; açık sekmede ikonun yerine kapatma
+        // düğmesi, sekme her genişlikte kapatılabilsin. Dar sekmelerde
+        // kapatma düğmesi üstüne gelince bile çıkmaz (yalnızca açık
+        // sekmede): yoksa sekmeye geçmek isterken kapatmak çok kolay olur.
+        // Orta tıkla yine kapanır.
         let compact = tab_w < COMPACT_TAB_W;
-        let shows_close = tab.active || b.hovered(Target::Tab(i)) || b.hovered(Target::CloseTab(i));
+        let hovered = b.hovered(Target::Tab(i)) || b.hovered(Target::CloseTab(i));
+        let shows_close = tab.active || (tab_w >= NARROW_TAB_W && hovered);
         let icon = if compact {
             r.centered_square(16.0)
         } else {
@@ -3373,7 +3379,13 @@ pub mod tests {
                 l.hit(close.x + close.w / 2.0, close.y + close.h / 2.0),
                 Some(Target::CloseTab(3))
             );
-            // Diğer dar sekmelerde fare üstünde değilken düğme yok.
+            // Diğer dar sekmelerde, fare üstünde olsa bile düğme yok.
+            assert!(!l.hits.iter().any(|(_, t)| *t == Target::CloseTab(4)));
+            let hover = Pointer {
+                hover: Some(Target::Tab(4)),
+                ..Default::default()
+            };
+            let l = layout(kind, &t, &model, 900.0, 600.0, hover);
             assert!(!l.hits.iter().any(|(_, t)| *t == Target::CloseTab(4)));
         }
     }
