@@ -2459,7 +2459,11 @@ fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
         .filter(|row| matches!(row, Row::Tab(_)))
         .count()
         .max(1) as f32;
-    let tab_w = ((area.w - plus - 4.0 - chips) / n - 2.0).clamp(36.0, max_w);
+    // Yeni sekme düğmesinin yeri ayrılır: sekmeler sığmasa bile düğme son
+    // sekmenin üstüne binmez.
+    let strip = area;
+    let area = Rect::new(area.x, area.y, (area.w - plus - 4.0).max(0.0), area.h);
+    let tab_w = ((area.w - chips) / n - 2.0).clamp(36.0, max_w);
     let chip_h = (area.h - 10.0).clamp(14.0, 22.0);
     let mut x = area.x;
     b.out.prims.push(Prim::PushClip(area));
@@ -2582,7 +2586,7 @@ fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
     }
     b.lift_dragged_tab();
     b.out.prims.push(Prim::PopClip);
-    let plus_x = x.min(area.right() - plus);
+    let plus_x = (x + 2.0).min(strip.right() - plus);
     b.icon_button(
         Rect::new(plus_x, area.y + (area.h - plus) / 2.0, plus, plus),
         Icon::Plus,
@@ -3349,6 +3353,44 @@ pub mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn new_tab_button_never_covers_a_tab() {
+        // Sekmeler sığmayınca "+" son sekmenin üstüne binmemeli.
+        for count in [3, 12, 30, 60] {
+            let model = Model {
+                tabs: (0..count)
+                    .map(|i| TabInfo {
+                        title: format!("Sekme {i}"),
+                        active: i == 0,
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let t = theme();
+            for kind in [LayoutKind::Classic, LayoutKind::SingleRow] {
+                for w in [480.0, 900.0, 1280.0] {
+                    let l = layout(kind, &t, &model, w, 600.0, Pointer::default());
+                    let plus = l
+                        .hits
+                        .iter()
+                        .find(|(_, t)| *t == Target::NewTab)
+                        .map(|(r, _)| *r)
+                        .expect("yeni sekme düğmesi");
+                    for (r, target) in &l.hits {
+                        if matches!(target, Target::Tab(_) | Target::CloseTab(_)) {
+                            let o = r.intersect(&plus);
+                            assert!(
+                                o.w <= 0.0 || o.h <= 0.0,
+                                "{kind:?} {w} {count}: {target:?} + ile çakışıyor"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
