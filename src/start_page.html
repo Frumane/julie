@@ -93,14 +93,6 @@
   .suggest .title, .suggest .detail { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .suggest .title { flex: 0 1 auto; }
   .suggest .detail { flex: 1 1 0; color: var(--muted); font-size: 13px; }
-  .engine-line {
-    margin-top: 14px;
-    text-align: center;
-    color: var(--muted);
-    font-size: 13px;
-  }
-  .engine-line a { color: var(--muted); }
-  .engine-line a:hover { color: var(--accent); }
   .private {
     margin: 0 auto 22px;
     max-width: 520px;
@@ -177,23 +169,6 @@
   .links a:hover { color: var(--accent); }
 
 
-  /* İlk açılış: arama motoru seçimi */
-  .choose h2 { font-size: 20px; font-weight: 600; text-align: center; margin: 0 0 6px; }
-  .choose p { color: var(--muted); text-align: center; margin: 0 0 22px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
-  .grid button {
-    font: inherit;
-    text-align: left;
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 14px 16px;
-    cursor: pointer;
-  }
-  .grid button:hover, .grid button:focus-visible { border-color: var(--accent); background: var(--accent-soft); outline: none; }
-  .grid strong { display: block; font-weight: 600; }
-  .grid span { display: block; color: var(--muted); font-size: 13px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -201,13 +176,7 @@
 <main>
   <h1><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><g transform="translate(256 256) scale(.94) translate(-302 -237)"><path fill="#c4b5fd" d="M312 170L210 34L250 156Z"/><path fill="#ddd6fe" d="M312 170L210 34L282 100Z"/><path fill="#2dd4bf" d="M350 126L392 148L312 170Z"/><path fill="#14b8a6" d="M392 148L394 170L312 170Z"/><path fill="#0d9488" d="M312 170L394 170L378 204Z"/><path fill="#5eead4" d="M392 148L492 128L393 159Z"/><path fill="#0f766e" d="M393 159L492 128L394 170Z"/><path fill="#ec4899" d="M312 170L378 204L318 216Z"/><path fill="#db2777" d="M318 216L378 204L354 262Z"/><path fill="#7c3aed" d="M318 216L354 262L262 340Z"/><path fill="#6d28d9" d="M318 216L262 340L236 326Z"/><path fill="#4f46e5" d="M236 326L176 428L262 340Z"/><path fill="#4338ca" d="M262 340L176 428L240 440Z"/><path fill="#22d3ee" d="M318 216L250 156L112 84Z"/><path fill="#06b6d4" d="M312 170L318 216L250 156Z"/><path fill="#0891b2" d="M318 216L214 206L112 84Z"/><circle cx="352" cy="160" r="8" fill="#0f0d2e"/></g></svg>Julie</h1>
 
-  <section class="choose" id="choose" hidden>
-    <h2>Arama motorunu seç</h2>
-    <p>Adres çubuğundan ve bu sayfadan yaptığın aramalar bununla yapılır. Sonra buradan değiştirebilirsin.</p>
-    <div class="grid" id="grid"></div>
-  </section>
-
-  <section id="search" hidden>
+  <section id="search">
     <div class="private" id="private" hidden>
       <strong>Gizli pencere</strong>
       Bu pencerede gezdiğin sayfalar geçmişe yazılmaz; çerezler ve site verileri pencereyi kapatınca silinir. İndirdiğin dosyalar ve eklediğin yer imleri kalır.
@@ -219,7 +188,6 @@
       </form>
       <div class="suggest" id="suggest" role="listbox" aria-label="Öneriler" hidden></div>
     </div>
-    <div class="engine-line"><span id="engine-name"></span> ile aranıyor · <a href="http://julie.settings/#search">Değiştir</a></div>
     <nav class="bookmarks" id="bookmarks" aria-label="Yer imleri" hidden></nav>
     <div class="links"><a href="http://julie.history/">Geçmiş (Ctrl+H)</a> · <a href="http://julie.settings/">Ayarlar (Ctrl+,)</a> · <a href="http://julie.extensions/">Eklentiler</a> · <a href="#" id="open-private">Gizli pencere (Ctrl+Shift+N)</a></div>
   </section>
@@ -230,30 +198,6 @@
 
   const send = (msg) => window.ipc && window.ipc.postMessage(msg);
   const $ = (id) => document.getElementById(id);
-
-  function showSearch() {
-    $("choose").hidden = true;
-    $("search").hidden = false;
-    const engine = STATE.engines.find((e) => e.id === STATE.selected);
-    $("engine-name").textContent = engine ? engine.name : "";
-    $("q").focus();
-  }
-
-  function choose(id) {
-    STATE.selected = id;
-    send("engine:" + id);
-    showSearch();
-  }
-
-  for (const e of STATE.engines) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.innerHTML = "<strong></strong><span></span>";
-    button.querySelector("strong").textContent = e.name;
-    button.querySelector("span").textContent = e.note;
-    button.addEventListener("click", () => choose(e.id));
-    $("grid").append(button);
-  }
 
   $("private").hidden = !STATE.private;
   $("open-private").addEventListener("click", (ev) => {
@@ -387,12 +331,7 @@
     if (text) send("go:" + text);
   });
 
-  if (STATE.selected) {
-    showSearch();
-  } else {
-    $("choose").hidden = false;
-    $("grid").querySelector("button").focus();
-  }
+  $("q").focus();
 </script>
 </body>
 </html>

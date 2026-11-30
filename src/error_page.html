@@ -88,6 +88,9 @@
   .link.danger-link { color: var(--danger); }
   button:focus-visible { outline: 2px solid var(--muted); outline-offset: 3px; }
   canvas:focus-visible { outline: none; }
+  /* julie://fly: oyunun kendi sayfası, geniş oyun alanı. */
+  .fly main { max-width: 1100px; padding-top: max(24px, 6vh); }
+  .fly canvas { height: clamp(260px, 62vh, 620px); }
   .code { margin-top: 44px; font: 12px "Cascadia Mono", Consolas, monospace; color: var(--faint); }
   .more { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); max-width: 560px; }
   .more[hidden] { display: none; }
@@ -210,6 +213,7 @@
   // Oyun sayfasında boşluk tuşu düğmeye değil oyuna gitsin.
   if (!offline) $("actions").querySelector("button").focus();
   if (game) {
+    document.body.classList.add("fly");
     $("actions").hidden = true;
     $("code").hidden = true;
   }
@@ -285,7 +289,15 @@
     resize();
     addEventListener("resize", resize);
 
-    const GRAVITY = 1100, FLAP = -290, SIZE = 34, GAP = 74, SPACING = 190;
+    const GRAVITY = 1100, FLAP = -290, SIZE = 34;
+    // Aralık ve saplar arası mesafe oyun alanıyla büyür (küçük alanda 74 / 190).
+    let GAP = 74, SPACING = 190;
+    const scale = () => {
+      GAP = Math.max(74, Math.round(H * 0.3));
+      SPACING = Math.max(190, Math.round(H * 0.8));
+    };
+    scale();
+    addEventListener("resize", scale);
     let best = 0;
     try { best = Number(localStorage.getItem("julie-bird-best")) || 0; } catch (_) {}
     let state, y, vy, flaps, stems, score, speed, wing, last;

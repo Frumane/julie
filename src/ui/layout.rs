@@ -82,6 +82,8 @@ pub struct Model {
     pub extensions: bool,
     /// Araç çubuğuna sabitlenmiş eklentiler.
     pub pinned: Vec<ExtensionButton>,
+    /// Pencere ekranı kaplıyor: büyüt düğmesi "geri al" olur.
+    pub maximized: bool,
 }
 
 /// Araç çubuğuna sabitlenmiş eklentinin düğmesi.
@@ -201,6 +203,9 @@ pub fn danger_color(theme: &Theme) -> Color {
 /// Tıklanabilir öğeler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
+    /// Sığmayan sekmeler: şeridi sola / sağa kaydırma okları.
+    TabsLeft,
+    TabsRight,
     /// Adres çubuğundaki okuma modu düğmesi.
     Reader,
     Back,
@@ -227,7 +232,20 @@ pub enum Target {
     Extensions,
     /// Sabitlenmiş eklentinin düğmesi (`Model::pinned` sırası).
     Extension(usize),
+    /// Başlık çubuğu düğmeleri: küçült, büyüt/geri al, pencereyi kapat.
+    Minimize,
+    Maximize,
+    CloseWindow,
 }
+
+/// Başlık çubuğu düğmesinin genişliği (Windows'unkiyle aynı).
+pub const CAPTION_W: f32 = 46.0;
+/// Üç başlık düğmesinin toplam genişliği.
+pub const CAPTION_BUTTONS_W: f32 = 3.0 * CAPTION_W;
+/// Kenar çubuğu düzeninde en üstteki başlık şeridinin yüksekliği.
+pub const CAPTION_H: f32 = 32.0;
+/// Kapat düğmesinin üzerine gelinince zemini (Windows'un kırmızısı).
+const CLOSE_RED: Color = Color::hex(0xc42b1c);
 
 /// Fare durumu: üzerine gelinen ve basılı tutulan öğe.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -252,6 +270,11 @@ pub struct Layout {
     /// Fare tekerleğiyle kaydırılan sekme listesi ve en fazla kaydırma.
     pub scroll_area: Option<Rect>,
     pub scroll_max: f32,
+    /// Açık sekmenin kaydırılan listedeki yeri (kaydırılmamış, listenin
+    /// başından): başı ve sonu. Açılan sekme görünür olsun diye.
+    pub active_span: Option<(f32, f32)>,
+    /// Kaydırılan listenin görünen uzunluğu.
+    pub scroll_view: f32,
 }
 
 impl Layout {
@@ -1647,6 +1670,44 @@ impl Builder<'_> {
         }
     }
 
+    /// Sağ üst köşedeki küçült, büyüt ve kapat düğmeleri. `top_h`:
+    /// düğmelerin yüksekliği (en üstten başlar). Düğmelerin sol kenarını
+    /// döndürür.
+    fn caption_buttons(&mut self, w: f32, top_h: f32, maximized: bool) -> f32 {
+        let p = self.theme.palette;
+        let x0 = w - CAPTION_BUTTONS_W;
+        let max_icon = if maximized {
+            Icon::Restore
+        } else {
+            Icon::Maximize
+        };
+        let buttons = [
+            (Target::Minimize, Icon::Minimize),
+            (Target::Maximize, max_icon),
+            (Target::CloseWindow, Icon::CloseWindow),
+        ];
+        for (i, (target, icon)) in buttons.into_iter().enumerate() {
+            let rect = Rect::new(x0 + i as f32 * CAPTION_W, 0.0, CAPTION_W, top_h);
+            let mut color = p.text_muted;
+            if target == Target::CloseWindow
+                && (self.hovered(target) || self.pointer.pressed == Some(target))
+            {
+                let alpha = if self.pointer.pressed == Some(target) {
+                    0.8
+                } else {
+                    1.0
+                };
+                self.fill(rect, 0.0, CLOSE_RED.alpha(alpha));
+                color = Color::hex(0xffffff);
+            } else {
+                self.hover_bg(rect, 0.0, target);
+            }
+            self.hit(rect, target);
+            self.icon(icon, rect.centered_square(10.0), color);
+        }
+        x0
+    }
+
     fn icon_button(&mut self, rect: Rect, icon: Icon, target: Target, enabled: bool) {
         let p = self.theme.palette;
         if enabled {
@@ -2098,13 +2159,16 @@ fn sidebar(b: &mut Builder, model: &Model, w: f32, h: f32) {
     let p = b.theme.palette;
     let pad = m.pad;
     let side_w = m.sidebar_w.min(w * 0.4);
-    let side = Rect::new(pad, pad, side_w, h - 2.0 * pad);
+    // En üstte başlık şeridi: pencereyi tutup taşıma ve başlık düğmeleri.
+    b.caption_buttons(w, CAPTION_H, model.maximized);
+    let top = CAPTION_H;
+    let side = Rect::new(pad, top, side_w, h - top - pad);
     b.content(
         Rect::new(
             side.right() + pad,
-            pad,
+            top,
             w - side_w - 3.0 * pad,
-            h - 2.0 * pad,
+            h - top - pad,
         ),
         8.0,
     );
@@ -2155,6 +2219,7 @@ fn sidebar(b: &mut Builder, model: &Model, w: f32, h: f32) {
     let offset = model.tab_scroll.clamp(0.0, max);
     b.out.scroll_area = Some(area);
     b.out.scroll_max = max;
+    b.out.scroll_view = area.h;
     b.out.prims.push(Prim::PushClip(area));
     let visible = |r: Rect| r.bottom() >= area.y && r.y <= area.bottom();
     let mut ty = area.y - offset;
@@ -2168,6 +2233,10 @@ fn sidebar(b: &mut Builder, model: &Model, w: f32, h: f32) {
             }
             Row::Tab(i) => {
                 let tab = &model.tabs[i];
+                if tab.active {
+                    let at = ty - (area.y - offset);
+                    b.out.active_span = Some((at, at + m.row));
+                }
                 let mut r = Rect::new(area.x, ty, area.w, m.row);
                 if visible(r) {
                     if let Some(group) = tab_group(model, tab) {
@@ -2217,7 +2286,8 @@ fn rail(b: &mut Builder, model: &Model, w: f32, h: f32) {
     let pad = m.pad;
     let rail = Rect::new(0.0, pad, m.rail_w, h - 2.0 * pad);
     let x0 = rail.right();
-    let bar = Rect::new(x0, pad, w - x0 - pad, m.button);
+    let caption_x = b.caption_buttons(w, pad + m.button, model.maximized);
+    let bar = Rect::new(x0, pad, caption_x - 4.0 - x0, m.button);
     b.content(
         Rect::new(
             x0,
@@ -2285,12 +2355,19 @@ fn rail(b: &mut Builder, model: &Model, w: f32, h: f32) {
     let offset = model.tab_scroll.clamp(0.0, max);
     b.out.scroll_area = Some(area);
     b.out.scroll_max = max;
+    b.out.scroll_view = area.h;
     b.out.prims.push(Prim::PushClip(area));
     let mut ty = area.y - offset;
     for row in &rows {
         let row_h = height(row);
         let y = ty;
         ty += row_h;
+        if let Row::Tab(i) = *row
+            && model.tabs[i].active
+        {
+            let at = y - (area.y - offset);
+            b.out.active_span = Some((at, at + row_h));
+        }
         if y + row_h < area.y || y > area.bottom() {
             continue;
         }
@@ -2382,8 +2459,12 @@ fn rail(b: &mut Builder, model: &Model, w: f32, h: f32) {
 /// Bundan dar sekmelerde başlık yazılmaz, yalnızca ikon (ya da kapatma
 /// düğmesi) görünür.
 const COMPACT_TAB_W: f32 = 56.0;
+/// Bundan dar sekmelerde kapatma düğmesi yalnızca açık sekmede çıkar.
+const NARROW_TAB_W: f32 = 110.0;
 
-fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
+/// `min_w`: sekmeler bundan dar olmaz (pencere çok dar değilse);
+/// sığmayınca şerit kayar.
+fn tab_strip(b: &mut Builder, model: &Model, area: Rect, min_w: f32, max_w: f32) {
     let m = b.theme.metrics;
     let p = b.theme.palette;
     let plus = m.button;
@@ -2400,9 +2481,34 @@ fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
         .filter(|row| matches!(row, Row::Tab(_)))
         .count()
         .max(1) as f32;
-    let tab_w = ((area.w - plus - 4.0 - chips) / n - 2.0).clamp(36.0, max_w);
+    // Yeni sekme düğmesinin yeri ayrılır: sekmeler sığmasa bile düğme son
+    // sekmenin üstüne binmez.
+    let strip = area;
+    let avail = (strip.w - plus - 4.0).max(0.0);
+    // Sekmeler okunur genişliğin altına inmez; sığmayanlar için şerit
+    // oklarla ya da fare tekerleğiyle kaydırılır.
+    let min_w = min_w.min(max_w).min(avail * 0.5);
+    let tab_w = ((avail - chips) / n - 2.0).clamp(min_w, max_w);
+    let total = chips + n * (tab_w + 2.0);
+    let arrow = (m.button * 0.8).round();
+    let overflow = total > avail + 0.5;
+    let area = if overflow {
+        Rect::new(
+            strip.x + arrow + 2.0,
+            strip.y,
+            (avail - 2.0 * arrow - 4.0).max(0.0),
+            strip.h,
+        )
+    } else {
+        Rect::new(strip.x, strip.y, avail, strip.h)
+    };
+    let max = (total - area.w).max(0.0);
+    let offset = model.tab_scroll.clamp(0.0, max);
+    b.out.scroll_area = Some(strip);
+    b.out.scroll_max = max;
+    b.out.scroll_view = area.w;
     let chip_h = (area.h - 10.0).clamp(14.0, 22.0);
-    let mut x = area.x;
+    let mut x = area.x - offset;
     b.out.prims.push(Prim::PushClip(area));
     for row in &rows {
         if x > area.right() {
@@ -2440,6 +2546,15 @@ fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
         };
         let tab = &model.tabs[i];
         let r = Rect::new(x, area.y, tab_w, area.h);
+        if tab.active {
+            let at = x - (area.x - offset);
+            b.out.active_span = Some((at, at + tab_w));
+        }
+        if r.right() < area.x {
+            // Sola kaydırılmış, görünmüyor.
+            x += tab_w + 2.0;
+            continue;
+        }
         if let Some(group) = tab_group(model, tab) {
             // Grubun sekmeleri: altta grubun renginde çizgi.
             b.fill(
@@ -2456,10 +2571,14 @@ fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
             b.hover_bg(r, m.radius, Target::Tab(i));
         }
         b.hit(r.intersect(&area), Target::Tab(i));
-        // Dar sekme: yalnızca ikon; açık (ya da üstüne gelinen) sekmede
-        // ikonun yerine kapatma düğmesi, sekme her genişlikte kapatılabilsin.
+        // Çok dar sekme: yalnızca ikon; açık sekmede ikonun yerine kapatma
+        // düğmesi, sekme her genişlikte kapatılabilsin. Dar sekmelerde
+        // kapatma düğmesi üstüne gelince bile çıkmaz (yalnızca açık
+        // sekmede): yoksa sekmeye geçmek isterken kapatmak çok kolay olur.
+        // Orta tıkla yine kapanır.
         let compact = tab_w < COMPACT_TAB_W;
-        let shows_close = tab.active || b.hovered(Target::Tab(i)) || b.hovered(Target::CloseTab(i));
+        let hovered = b.hovered(Target::Tab(i)) || b.hovered(Target::CloseTab(i));
+        let shows_close = tab.active || (tab_w >= NARROW_TAB_W && hovered);
         let icon = if compact {
             r.centered_square(16.0)
         } else {
@@ -2519,7 +2638,23 @@ fn tab_strip(b: &mut Builder, model: &Model, area: Rect, max_w: f32) {
     }
     b.lift_dragged_tab();
     b.out.prims.push(Prim::PopClip);
-    let plus_x = x.min(area.right() - plus);
+    let mid = area.y + (area.h - arrow) / 2.0;
+    if overflow {
+        let left = Rect::new(strip.x, mid, arrow, arrow);
+        let right = Rect::new(area.right() + 2.0, mid, arrow, arrow);
+        b.icon_button(left, Icon::ChevronLeft, Target::TabsLeft, offset > 0.5);
+        b.icon_button(
+            right,
+            Icon::ChevronRight,
+            Target::TabsRight,
+            offset < max - 0.5,
+        );
+    }
+    let plus_x = if overflow {
+        strip.right() - plus
+    } else {
+        (x + 2.0).min(strip.right() - plus)
+    };
     b.icon_button(
         Rect::new(plus_x, area.y + (area.h - plus) / 2.0, plus, plus),
         Icon::Plus,
@@ -2537,10 +2672,15 @@ fn single_row(b: &mut Builder, model: &Model, w: f32, h: f32) {
     b.content(Rect::new(pad, row_h, w - 2.0 * pad, h - row_h - pad), 6.0);
 
     let x = nav_buttons(b, pad, y, model);
-    let addr_w = (w * 0.3).clamp(220.0, 420.0);
+    let caption_x = b.caption_buttons(w, pad + m.button, model.maximized);
+    let right = caption_x - 4.0;
+    let buttons = Builder::trailing_count(model) * m.button;
+    let shield_w = Builder::shield_width(model);
+    // Dar pencerede adres kutusu küçülür; sekmelere de biraz yer kalır.
+    let room = right - buttons - shield_w - 16.0 - 40.0 - (x + 4.0);
+    let addr_w = (w * 0.3).clamp(220.0, 420.0).min(room.max(60.0));
     let addr = Rect::new(x + 4.0, y, addr_w, m.button);
     b.address_box(addr, model);
-    let shield_w = Builder::shield_width(model);
     b.shield(Rect::new(addr.right() + 2.0, y, shield_w, m.button), model);
     let div_x = addr.right() + shield_w + 8.0;
     b.fill(
@@ -2549,15 +2689,15 @@ fn single_row(b: &mut Builder, model: &Model, w: f32, h: f32) {
         p.divider,
     );
 
-    let buttons = Builder::trailing_count(model) * m.button;
     let tabs = Rect::new(
         div_x + 7.0,
         y,
-        w - pad - buttons - 6.0 - (div_x + 7.0),
+        (right - buttons - 6.0 - (div_x + 7.0)).max(0.0),
         m.button,
     );
-    tab_strip(b, model, tabs, 200.0);
-    let hx = w - pad - buttons;
+    // Tek satırda yer az: sekmeler biraz daha daralabilir.
+    tab_strip(b, model, tabs, 84.0, 200.0);
+    let hx = right - buttons;
     b.trailing_buttons(
         model,
         Rect::new(hx, y, m.button, m.button),
@@ -2571,10 +2711,12 @@ fn single_row(b: &mut Builder, model: &Model, w: f32, h: f32) {
 fn classic(b: &mut Builder, model: &Model, w: f32, h: f32) {
     let m = b.theme.metrics;
     let pad = m.pad;
+    let caption_x = b.caption_buttons(w, pad + m.button, model.maximized);
     tab_strip(
         b,
         model,
-        Rect::new(pad, pad, w - 2.0 * pad, m.button),
+        Rect::new(pad, pad, caption_x - 8.0 - pad, m.button),
+        120.0,
         220.0,
     );
 
@@ -2690,6 +2832,7 @@ pub mod tests {
             zoom: None,
             extensions: false,
             pinned: Vec::new(),
+            maximized: false,
         }
     }
 
@@ -3227,35 +3370,153 @@ pub mod tests {
     }
 
     #[test]
-    fn narrow_tabs_can_still_be_closed() {
-        // Çok sekme, dar pencere: sekmeler ikon boyuna iner ama açık sekme
-        // kapatılabilir.
+    fn caption_buttons_sit_in_the_top_right_corner() {
+        let theme = theme();
+        for kind in LayoutKind::ALL.iter().copied() {
+            for (w, h) in [(1280.0, 800.0), (480.0, 320.0)] {
+                let l = layout(kind, &theme, &sample_model(), w, h, Pointer::default());
+                let rect = |t: Target| {
+                    l.hits
+                        .iter()
+                        .find(|(_, x)| *x == t)
+                        .map(|(r, _)| *r)
+                        .unwrap_or_else(|| panic!("{kind:?}: {t:?} yok"))
+                };
+                let close = rect(Target::CloseWindow);
+                // Fareyi köşeye atınca kapat düğmesine denk gelir.
+                assert!(close.contains(w - 0.5, 0.5), "{kind:?}");
+                let max = rect(Target::Maximize);
+                let min = rect(Target::Minimize);
+                assert!(min.right() <= max.x && max.right() <= close.x, "{kind:?}");
+                // Başka hiçbir öğe başlık düğmelerinin altında kalmaz.
+                let caption = Rect::new(min.x, 0.0, w - min.x, close.h);
+                for (r, t) in &l.hits {
+                    if matches!(t, Target::Minimize | Target::Maximize | Target::CloseWindow) {
+                        continue;
+                    }
+                    let overlap = r.x < caption.right()
+                        && r.right() > caption.x
+                        && r.y < caption.bottom()
+                        && r.bottom() > caption.y;
+                    assert!(!overlap, "{kind:?} {w}: {t:?} başlık düğmelerinin altında");
+                }
+                assert!(l.content.y >= close.bottom() - 0.5 || l.content.right() <= min.x);
+            }
+        }
+        // Ekranı kaplayan pencerede "geri al" simgesi.
         let model = Model {
+            maximized: true,
+            ..sample_model()
+        };
+        let l = layout(
+            LayoutKind::Classic,
+            &theme,
+            &model,
+            1280.0,
+            800.0,
+            Pointer::default(),
+        );
+        assert!(l.prims.iter().any(|p| matches!(
+            p,
+            Prim::Icon {
+                icon: Icon::Restore,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn new_tab_button_never_covers_a_tab() {
+        // Sekmeler sığmayınca "+" son sekmenin üstüne binmemeli.
+        for count in [3, 12, 30, 60] {
+            let model = Model {
+                tabs: (0..count)
+                    .map(|i| TabInfo {
+                        title: format!("Sekme {i}"),
+                        active: i == 0,
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let t = theme();
+            for kind in [LayoutKind::Classic, LayoutKind::SingleRow] {
+                for w in [480.0, 900.0, 1280.0] {
+                    let l = layout(kind, &t, &model, w, 600.0, Pointer::default());
+                    let plus = l
+                        .hits
+                        .iter()
+                        .find(|(_, t)| *t == Target::NewTab)
+                        .map(|(r, _)| *r)
+                        .expect("yeni sekme düğmesi");
+                    for (r, target) in &l.hits {
+                        if matches!(target, Target::Tab(_) | Target::CloseTab(_)) {
+                            let o = r.intersect(&plus);
+                            assert!(
+                                o.w <= 0.0 || o.h <= 0.0,
+                                "{kind:?} {w} {count}: {target:?} + ile çakışıyor"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn many_tabs_scroll_instead_of_shrinking() {
+        // Çok sekme: sekmeler okunur genişlikte kalır, şerit oklarla kayar,
+        // açık sekme kapatılabilir.
+        let model = |active: usize| Model {
             tabs: (0..30)
                 .map(|i| TabInfo {
                     title: format!("Sekme {i}"),
-                    active: i == 3,
+                    active: i == active,
                     ..Default::default()
                 })
                 .collect(),
             ..Default::default()
         };
         let t = theme();
+        let has = |l: &Layout, target: Target| l.hits.iter().any(|(_, t)| *t == target);
         for kind in [LayoutKind::Classic, LayoutKind::SingleRow] {
-            let l = layout(kind, &t, &model, 900.0, 600.0, Pointer::default());
-            assert!(tab_rect_of(&l, 3).w < COMPACT_TAB_W, "{kind:?}");
+            let m = model(0);
+            let l = layout(kind, &t, &m, 900.0, 600.0, Pointer::default());
+            let w = tab_rect_of(&l, 0).w;
+            assert!(w >= 80.0, "{kind:?}: sekme {w} piksel");
+            assert!(l.scroll_max > 0.0, "{kind:?}");
+            // Başta: sola ok kapalı, sağa ok açık; son sekme görünmüyor.
+            assert!(!has(&l, Target::TabsLeft) && has(&l, Target::TabsRight));
+            assert!(!has(&l, Target::Tab(29)));
             let close = l
                 .hits
                 .iter()
-                .find(|(_, t)| *t == Target::CloseTab(3))
+                .find(|(_, t)| *t == Target::CloseTab(0))
                 .map(|(r, _)| *r)
                 .expect("açık sekmenin kapatma düğmesi");
             assert_eq!(
                 l.hit(close.x + close.w / 2.0, close.y + close.h / 2.0),
-                Some(Target::CloseTab(3))
+                Some(Target::CloseTab(0))
             );
-            // Diğer dar sekmelerde fare üstünde değilken düğme yok.
-            assert!(!l.hits.iter().any(|(_, t)| *t == Target::CloseTab(4)));
+            // Dar sekmede fare üstündeyken bile düğme yok.
+            if w < NARROW_TAB_W {
+                let hover = Pointer {
+                    hover: Some(Target::Tab(1)),
+                    ..Default::default()
+                };
+                let l = layout(kind, &t, &m, 900.0, 600.0, hover);
+                assert!(!has(&l, Target::CloseTab(1)), "{kind:?}");
+            }
+            // Sona kaydırınca son sekme görünür, sağa ok kapanır.
+            let mut end = model(29);
+            end.tab_scroll = l.scroll_max;
+            let l2 = layout(kind, &t, &end, 900.0, 600.0, Pointer::default());
+            assert!(has(&l2, Target::Tab(29)) && has(&l2, Target::TabsLeft));
+            assert!(!has(&l2, Target::TabsRight), "{kind:?}");
+            assert!(!has(&l2, Target::Tab(0)), "{kind:?}");
+            // Açık sekmenin yeri bildirilir (görünür yapmak için).
+            let (a, b) = l2.active_span.expect("açık sekmenin yeri");
+            assert!(b > a && b <= l2.scroll_max + l2.scroll_view + 1.0);
         }
     }
 

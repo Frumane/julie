@@ -72,6 +72,7 @@ mod media;
 mod popup;
 mod reading;
 mod shot;
+mod spare;
 mod translation;
 mod updates;
 use shot::SCREENSHOT_TOAST;
@@ -276,6 +277,8 @@ struct Browser {
     quit: bool,
     /// Otomatik güncellemenin durumu.
     update: updates::State,
+    /// Yeni sekme için hazır bekleyen başlangıç sayfası.
+    spare: Option<spare::Spare>,
     /// Arama önerisi iş parçacığına kanal (ilk istekte başlatılır).
     remote_tx: Option<std::sync::mpsc::Sender<(Engine, String)>>,
     /// Arama motorundan gelmiş öneriler: (motor, küçük harfli metin).
@@ -592,6 +595,7 @@ pub fn run() {
         favicons_loaded: RefCell::new(HashSet::new()),
         quit: false,
         update: updates::State::default(),
+        spare: None,
         remote_tx: None,
         remote_cache: std::collections::HashMap::new(),
         address_query: None,
@@ -607,6 +611,8 @@ pub fn run() {
         .sleep_timing
         .map_or(sleep::Timing::NORMAL.check_every, |t| t.check_every);
     start_ticker(browser.proxy.clone(), check_every);
+    // Yeni sekme hızlı açılsın.
+    browser.schedule_spare();
     // Kurulu Julie güncellemeleri denetler (gizli pencere denetlemez).
     if !private && let Some(exe) = install::running_installed() {
         crate::update::net::clean_up(&exe);
@@ -2586,6 +2592,8 @@ impl Browser {
             UserEvent::CloseTab => self.close_tab(self.active),
             UserEvent::SelectTab(index) => self.activate(index),
             UserEvent::MoveTab(from, to) => self.move_tab(from, to),
+            UserEvent::TitleChanged(id, title) if self.spare_title(id, &title) => {}
+            UserEvent::PrepareSpare => self.prepare_spare(),
             UserEvent::TitleChanged(id, title) => {
                 if let Some(index) = self.index_of(id) {
                     if index == self.active {
@@ -2694,6 +2702,7 @@ impl Browser {
     fn set_engine(&mut self, engine: Engine) {
         self.settings.engine = Some(engine);
         self.start_state.lock().unwrap().engine = Some(engine);
+        self.drop_spare();
         self.save_settings();
     }
 
@@ -2871,6 +2880,8 @@ impl Browser {
             })
             .collect();
         self.sync_chrome();
+        // Yedek başlangıç sayfası eski yer imlerini gösterirdi.
+        self.drop_spare();
     }
 
     /// Ayarlar sayfasından gelen görünüm değişikliği.
@@ -2890,6 +2901,7 @@ impl Browser {
 
     /// Tema değişince sayfaların yeri ve renk düzeni de değişebilir.
     fn after_theme_change(&mut self) {
+        self.drop_spare();
         self.layout();
         let theme = self.web_theme();
         let ui_theme = *self.chrome.borrow().theme();
@@ -2992,6 +3004,8 @@ impl Browser {
             },
             extensions: false,
             pinned: Vec::new(),
+            // Pencerenin durumunu arayüz kendisi bilir (`Chrome::set_model`).
+            maximized: false,
         };
         let model = self.with_extension_buttons(model);
         self.load_favicons(&model);
@@ -3263,7 +3277,7 @@ impl Browser {
 
     /// Adres çubuğunu günceller; başlangıç sayfasında kutu boş kalır.
     fn show_address(&self, url: &str) {
-        let shown = site_info::shown_url(url);
+        let shown = site_info::address_text(url);
         self.chrome
             .borrow()
             .set_address(if address::is_start_page(url) {
@@ -4573,6 +4587,7 @@ impl Browser {
 
     fn open_tab(&mut self, url: &str) {
         let index = self.add_tab(url, "");
+        self.adopt_spare(index);
         self.activate(index);
     }
 
@@ -4769,6 +4784,10 @@ impl Browser {
         let nav_bypass = Arc::clone(&self.pdf_bypass);
         let bounds = self.content_bounds();
         let web_theme = self.web_theme();
+        // Sayfa yüklenene kadar (yeni sekme) siyah değil, temanın zemini.
+        let ground = self.chrome.borrow().theme().page_ground();
+        let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let background = (to_u8(ground.r), to_u8(ground.g), to_u8(ground.b), 255);
 
         // Saat dilimi gizlenecekse sayfa, ayar uygulandıktan sonra açılır;
         // yoksa ilk sayfa gerçek saat dilimini görebilir.
@@ -4780,6 +4799,7 @@ impl Browser {
         };
         let webview = builder
             .with_bounds(bounds)
+            .with_background_color(background)
             .with_additional_browser_args(browser_args(self.gpu_off))
             // Chrome Web Mağazası eklentileri (`julie://extensions`).
             .with_browser_extensions_enabled(true)

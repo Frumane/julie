@@ -256,6 +256,8 @@ mod tests {
             Icon::Search,
             Icon::ChevronUp,
             Icon::ChevronDown,
+            Icon::ChevronLeft,
+            Icon::ChevronRight,
             Icon::Lock,
             Icon::Warning,
             Icon::Camera,

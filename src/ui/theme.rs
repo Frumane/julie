@@ -381,6 +381,16 @@ impl Theme {
 }
 
 impl Theme {
+    /// İç sayfaların zemini. Açık temada tonun yarısı kadar renkli: büyük
+    /// alanlarda doygun ton yorar. Üst çubuklar arayüzün tam tonunda.
+    pub fn page_ground(&self) -> Color {
+        if self.dark {
+            self.palette.ground
+        } else {
+            self.palette.ground.mix(Color::hex(0xffffff), 0.5)
+        }
+    }
+
     /// Julie'nin kendi sayfalarının (başlangıç, ayarlar, PDF
     /// görüntüleyici…) kullandığı CSS renk değişkenleri: sayfalar arayüzle
     /// aynı zemin ve vurgu rengini alır.
@@ -388,13 +398,7 @@ impl Theme {
         let p = &self.palette;
         let white = Color::hex(0xffffff);
         let ink = if self.dark { white } else { p.text };
-        // Açık temada sayfanın zemini tonun yarısı kadar renkli: büyük
-        // alanlarda doygun ton yorar. Üst çubuklar arayüzün tam tonunda.
-        let bg = if self.dark {
-            p.ground
-        } else {
-            p.ground.mix(white, 0.5)
-        };
+        let bg = self.page_ground();
         let solid_border = bg.mix(ink, if self.dark { 0.16 } else { 0.13 });
         let vars = [
             ("bg", bg),
