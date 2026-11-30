@@ -122,6 +122,9 @@ pub struct Settings {
     /// Son sekme kapanınca tarayıcı da kapansın mı? (Varsayılan: hayır;
     /// yerine yeni bir sekme açılır.)
     pub close_with_last_tab: bool,
+    /// Pencere kapanınca Julie sistem tepsisinde çalışmaya devam etsin mi?
+    /// (Varsayılan: hayır.)
+    pub keep_in_tray: bool,
     /// Yazarken arama motorundan öneri alınmasın. (Varsayılan: alınır.)
     pub search_suggestions_off: bool,
     /// Adres kutusu geçmişten otomatik tamamlamasın. (Varsayılan: tamamlar.)
@@ -209,6 +212,7 @@ impl Settings {
                 "autofill" => settings.autofill_off = value == "off",
                 "pdf_links" => settings.pdf_links_same_tab = value == "same_tab",
                 "close_with_last_tab" => settings.close_with_last_tab = value == "on",
+                "keep_in_tray" => settings.keep_in_tray = value == "on",
                 "hardware_acceleration" => settings.gpu_off = value == "off",
                 "devtools_width" => {
                     settings.devtools_width =
@@ -297,6 +301,9 @@ impl Settings {
         }
         if self.close_with_last_tab {
             out.push_str("close_with_last_tab=on\n");
+        }
+        if self.keep_in_tray {
+            out.push_str("keep_in_tray=on\n");
         }
         if self.gpu_off {
             out.push_str("hardware_acceleration=off\n");
@@ -416,6 +423,7 @@ mod tests {
                 find: FindCorner::BottomLeft,
             },
             close_with_last_tab: true,
+            keep_in_tray: true,
             search_suggestions_off: true,
             autocomplete_off: true,
             privacy: Privacy {
@@ -446,6 +454,7 @@ mod tests {
         assert!(p.set("timezone", "off") && !p.hide_timezone);
         assert!(!p.set("yok", "on"));
         assert!(!Settings::default().close_with_last_tab);
+        assert!(!Settings::default().keep_in_tray);
         assert!(!Settings::default().search_suggestions_off);
         assert!(!Settings::default().autocomplete_off);
         assert!(!Settings::default().pdf_links_same_tab);

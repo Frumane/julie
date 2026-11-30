@@ -37,6 +37,7 @@ pub enum Message {
     ClearAutofill,
     /// Ayarlar: son sekme kapanınca tarayıcı da kapansın mı?
     SetCloseWithLastTab(bool),
+    SetKeepInTray(bool),
     /// Ayarlar: yazarken arama motorundan öneri alınsın mı?
     SetSearchSuggestions(bool),
     /// Ayarlar: adres kutusu geçmişten otomatik tamamlasın mı?
@@ -159,6 +160,8 @@ impl Message {
             "smartscreen:off" => Some(Message::SetSmartScreen(false)),
             "last-tab-closes:on" => Some(Message::SetCloseWithLastTab(true)),
             "last-tab-closes:off" => Some(Message::SetCloseWithLastTab(false)),
+            "keep-in-tray:on" => Some(Message::SetKeepInTray(true)),
+            "keep-in-tray:off" => Some(Message::SetKeepInTray(false)),
             "search-suggestions:on" => Some(Message::SetSearchSuggestions(true)),
             "search-suggestions:off" => Some(Message::SetSearchSuggestions(false)),
             "autocomplete:on" => Some(Message::SetAutocomplete(true)),
@@ -186,6 +189,8 @@ pub struct State {
     pub theme: crate::ui::theme::Theme,
     /// Ayarlar sayfası için: son sekme kapanınca tarayıcı da kapansın mı?
     pub close_with_last_tab: bool,
+    /// Ayarlar sayfası için: pencere kapanınca tepside çalışmaya devam.
+    pub keep_in_tray: bool,
     /// Ayarlar sayfası için: arama önerileri ve otomatik tamamlama açık mı?
     pub search_suggestions: bool,
     pub autocomplete: bool,
@@ -307,6 +312,10 @@ mod tests {
             Some(Message::SetCloseWithLastTab(true))
         );
         assert_eq!(
+            Message::parse("keep-in-tray:on"),
+            Some(Message::SetKeepInTray(true))
+        );
+        assert_eq!(
             Message::parse("search-suggestions:off"),
             Some(Message::SetSearchSuggestions(false))
         );
@@ -365,6 +374,7 @@ mod tests {
             system_accent: crate::ui::theme::Color::hex(0x0078d4),
             theme: test_theme(),
             close_with_last_tab: false,
+            keep_in_tray: false,
             search_suggestions: true,
             autocomplete: true,
             private: false,
