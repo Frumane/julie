@@ -247,6 +247,9 @@ pub enum UserEvent {
     UpdateFound(update::Release),
     /// Yeni sürüm indirilip kuruldu (sürüm numarası) ya da hata.
     UpdateInstalled(Result<String, String>),
+    /// Sistem tepsisi simgesinden gelen istek.
+    #[cfg(windows)]
+    Tray(browser::TrayAction),
     /// Site bildirimini geri çekti.
     NotificationGone(u64),
     /// Başlangıç sayfasından (sekme kimliği ile) gelen mesaj.

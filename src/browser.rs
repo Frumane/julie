@@ -74,6 +74,7 @@ mod reading;
 mod shot;
 mod spare;
 mod translation;
+mod tray;
 mod updates;
 use shot::SCREENSHOT_TOAST;
 
@@ -107,6 +108,7 @@ use crate::ui::layout::{
     self, AskTarget, BookmarkInfo, GroupInfo, MenuEntry, Model, SuggestionRow, TabInfo,
 };
 use crate::ui::theme::{Appearance, ColorMode};
+pub use tray::TrayAction;
 
 /// WebView2 tarayıcı sürecine verilen argümanlar. Aynı profili kullanan
 /// bütün WebView'lerde birebir aynı olmalı, yoksa WebView2 oluşturulamaz.
@@ -279,6 +281,12 @@ struct Browser {
     update: updates::State,
     /// Yeni sekme için hazır bekleyen başlangıç sayfası.
     spare: Option<spare::Spare>,
+    /// Sistem tepsisi simgesi ("kapatınca arka planda çalış" açıkken).
+    tray: Option<tray::Tray>,
+    /// Pencere kapatıldı, Julie tepside bekliyor.
+    in_tray: bool,
+    /// Tepside beklediği bir kez söylendi mi (bu açılışta).
+    tray_told: bool,
     /// Arama önerisi iş parçacığına kanal (ilk istekte başlatılır).
     remote_tx: Option<std::sync::mpsc::Sender<(Engine, String)>>,
     /// Arama motorundan gelmiş öneriler: (motor, küçük harfli metin).
@@ -519,6 +527,7 @@ pub fn run() {
             system_accent,
             theme,
             close_with_last_tab: settings.close_with_last_tab,
+            keep_in_tray: settings.keep_in_tray,
             search_suggestions: !settings.search_suggestions_off,
             autocomplete: !settings.autocomplete_off,
             private,
@@ -596,6 +605,9 @@ pub fn run() {
         quit: false,
         update: updates::State::default(),
         spare: None,
+        tray: None,
+        in_tray: false,
+        tray_told: false,
         remote_tx: None,
         remote_cache: std::collections::HashMap::new(),
         address_query: None,
@@ -613,6 +625,7 @@ pub fn run() {
     start_ticker(browser.proxy.clone(), check_every);
     // Yeni sekme hızlı açılsın.
     browser.schedule_spare();
+    browser.update_tray();
     // Kurulu Julie güncellemeleri denetler (gizli pencere denetlemez).
     if !private && let Some(exe) = install::running_installed() {
         crate::update::net::clean_up(&exe);
@@ -625,9 +638,13 @@ pub fn run() {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent { event, .. } => match event {
+                WindowEvent::CloseRequested if browser.hide_to_tray() => {}
                 WindowEvent::CloseRequested => {
                     browser.save_session();
                     browser.clear_on_close();
+                    // Olay döngüsü dönmez (Drop çalışmaz): tepsi simgesi
+                    // şimdi kaldırılmalı, yoksa fare üstüne gelene dek kalır.
+                    browser.tray = None;
                     *control_flow = ControlFlow::Exit;
                 }
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
@@ -640,6 +657,9 @@ pub fn run() {
                 if browser.quit {
                     browser.save_session();
                     browser.clear_on_close();
+                    // Olay döngüsü dönmez (Drop çalışmaz): tepsi simgesi
+                    // şimdi kaldırılmalı, yoksa fare üstüne gelene dek kalır.
+                    browser.tray = None;
                     *control_flow = ControlFlow::Exit;
                 } else {
                     browser.schedule_save();
@@ -2034,10 +2054,9 @@ impl Browser {
                 for url in &urls {
                     self.open_tab(url);
                 }
-                self.window.set_minimized(false);
-                self.window.set_visible(true);
-                self.window.set_focus();
+                self.show_window();
             }
+            UserEvent::Tray(action) => self.tray_action(action),
             UserEvent::Stop => {
                 if let Some(webview) = &self.tabs[self.active].webview
                     && self.tabs[self.active].loading
@@ -2271,6 +2290,12 @@ impl Browser {
                     self.settings.gpu_off = !on;
                     self.start_state.lock().unwrap().gpu = on;
                     self.save_settings();
+                }
+                Message::SetKeepInTray(on) => {
+                    self.settings.keep_in_tray = on;
+                    self.start_state.lock().unwrap().keep_in_tray = on;
+                    self.save_settings();
+                    self.update_tray();
                 }
                 Message::SetCloseWithLastTab(on) => {
                     self.settings.close_with_last_tab = on;
@@ -4989,6 +5014,14 @@ impl Browser {
     /// Sekmeyi kapatır. Son sekme kapanınca, ayar açıksa tarayıcı da
     /// kapanır; değilse yerine yeni bir başlangıç sekmesi açılır.
     fn close_tab(&mut self, index: usize) {
+        // Tepside çalışırken son sekme kapanınca: yerine boş sekme, pencere
+        // tepsiye.
+        if self.tabs.len() == 1 && self.settings.close_with_last_tab && self.tray.is_some() {
+            self.add_tab(START_URL, "");
+            self.close_tab(index);
+            self.hide_to_tray();
+            return;
+        }
         let last = self.tabs.len() == 1;
         if last && self.settings.close_with_last_tab {
             self.quit = true;

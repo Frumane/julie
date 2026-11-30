@@ -188,6 +188,7 @@
   .engine span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
   .engine[aria-checked="true"] { border: 2px solid var(--accent); padding: 11px 13px; }
   .check { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+  .check[hidden] { display: none; }
   .check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
   .check strong { display: block; font-weight: 600; }
   .check small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
@@ -256,6 +257,13 @@
         <span>
           <strong>Son sekme kapanınca tarayıcıyı da kapat</strong>
           <small>Kapalıyken son sekmeyi kapatınca yerine yeni bir sekme açılır; tarayıcı yalnızca pencerenin çarpısıyla kapanır.</small>
+        </span>
+      </label>
+      <label class="check" id="keep-in-tray-row">
+        <input type="checkbox" id="keep-in-tray">
+        <span>
+          <strong>Kapatınca arka planda çalışmaya devam et</strong>
+          <small>Pencereyi kapatınca Julie saatin yanındaki simgede bekler ve bir sonraki açılışta hemen gelir. Açık sekmeler bellekten çıkarılır, ses çalmaz. Tamamen kapatmak için simgeye sağ tıklayıp "Julie'den çık"ı seç.</small>
         </span>
       </label>
       <label class="check">
@@ -521,6 +529,11 @@
   const lastTab = $("close-with-last-tab");
   lastTab.checked = STATE.closeWithLastTab;
   lastTab.addEventListener("change", () => send("last-tab-closes:" + (lastTab.checked ? "on" : "off")));
+  const tray = $("keep-in-tray");
+  tray.checked = STATE.keepInTray;
+  // Gizli pencere tepside kalmaz.
+  $("keep-in-tray-row").hidden = !STATE.tray;
+  tray.addEventListener("change", () => send("keep-in-tray:" + (tray.checked ? "on" : "off")));
 
   const gpu = $("gpu");
   gpu.checked = STATE.gpu;
