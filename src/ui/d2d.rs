@@ -529,6 +529,8 @@ fn fluent_glyph(icon: Icon) -> Option<char> {
         Icon::Search => '\u{E721}',
         Icon::ChevronUp => '\u{E70E}',
         Icon::ChevronDown => '\u{E70D}',
+        Icon::ChevronLeft => '\u{E76B}',
+        Icon::ChevronRight => '\u{E76C}',
         Icon::Lock => '\u{E72E}',
         Icon::Warning => '\u{E7BA}',
         Icon::Camera => '\u{E722}',

@@ -127,6 +127,8 @@ pub enum Icon {
     /// Yukarı/aşağı ok (sayfada bul: önceki/sonraki eşleşme).
     ChevronUp,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     /// Kilit (güvenli bağlantı).
     Lock,
     /// Üçgen içinde ünlem (güvenli olmayan bağlantı, sertifika hatası).
@@ -295,6 +297,14 @@ impl Icon {
             Icon::ChevronDown => {
                 s.strokes
                     .push(vec![Move(6.0, 9.0), Line(12.0, 15.0), Line(18.0, 9.0)])
+            }
+            Icon::ChevronLeft => {
+                s.strokes
+                    .push(vec![Move(15.0, 6.0), Line(9.0, 12.0), Line(15.0, 18.0)])
+            }
+            Icon::ChevronRight => {
+                s.strokes
+                    .push(vec![Move(9.0, 6.0), Line(15.0, 12.0), Line(9.0, 18.0)])
             }
             Icon::Lock => {
                 s.stroke_width = 2.0;

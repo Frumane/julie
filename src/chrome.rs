@@ -91,6 +91,9 @@ pub struct Chrome {
     system_accent: Color,
     model: Model,
     layout: Layout,
+    /// Görünür hale getirilen son açık sekme: başka sekme açılınca liste
+    /// ona kaydırılır, kullanıcı kaydırınca geri zıplamaz.
+    revealed: Option<usize>,
     pointer: Pointer,
     scale: f32,
     size: (u32, u32),
@@ -356,6 +359,7 @@ impl Chrome {
                 system_accent,
                 model: Model::default(),
                 layout: Layout::default(),
+                revealed: None,
                 pointer: Pointer::default(),
                 scale,
                 size,
@@ -1598,6 +1602,37 @@ impl Chrome {
                 (s.index, dx, dy)
             })
             .collect();
+        self.compute_layout();
+        if self.layout.scroll_max < self.model.tab_scroll {
+            self.model.tab_scroll = self.layout.scroll_max;
+        }
+        // Yeni açık sekme görünmüyorsa liste ona kaydırılır.
+        let active = self.model.tabs.iter().position(|t| t.active);
+        if active != self.revealed {
+            self.revealed = active;
+            if let Some((start, end)) = self.layout.active_span {
+                let view = self.layout.scroll_view;
+                let now = self.model.tab_scroll;
+                let to = if start < now {
+                    start
+                } else if end > now + view {
+                    end - view
+                } else {
+                    now
+                }
+                .clamp(0.0, self.layout.scroll_max);
+                if (to - now).abs() > 0.5 {
+                    self.model.tab_scroll = to;
+                    self.compute_layout();
+                }
+            }
+        }
+        self.place_edit();
+        self.place_find();
+        unsafe { InvalidateRect(self.hwnd, null(), 0) };
+    }
+
+    fn compute_layout(&mut self) {
         let (w, h) = (
             self.size.0 as f32 / self.scale,
             self.size.1 as f32 / self.scale,
@@ -1610,12 +1645,14 @@ impl Chrome {
             h,
             self.pointer,
         );
-        if self.layout.scroll_max < self.model.tab_scroll {
-            self.model.tab_scroll = self.layout.scroll_max;
-        }
-        self.place_edit();
-        self.place_find();
-        unsafe { InvalidateRect(self.hwnd, null(), 0) };
+    }
+
+    /// Sığmayan sekmeler: şeridi bir sayfanın çoğu kadar kaydırır.
+    fn scroll_tabs(&mut self, forward: bool) {
+        let step = self.layout.scroll_view * 0.75;
+        let to = self.model.tab_scroll + if forward { step } else { -step };
+        self.model.tab_scroll = to.clamp(0.0, self.layout.scroll_max);
+        self.relayout();
     }
 
     /// Adres kutusunu yerleştirir: tek satırlık EDIT yazıyı üstten çizdiği
@@ -1778,7 +1815,13 @@ impl Chrome {
         if !area.contains(dx, dy) || self.layout.scroll_max <= 0.0 {
             return;
         }
-        let step = self.theme.metrics.row * 1.5 * (delta as f32 / 120.0);
+        // Yatay sekme şeridinde bir adım yaklaşık bir sekme.
+        let unit = if area.w > area.h {
+            120.0
+        } else {
+            self.theme.metrics.row * 1.5
+        };
+        let step = unit * (delta as f32 / 120.0);
         self.model.tab_scroll = (self.model.tab_scroll - step).clamp(0.0, self.layout.scroll_max);
         self.relayout();
     }
@@ -1829,6 +1872,8 @@ fn command(target: Target) -> UserEvent {
         Target::Extension(i) => UserEvent::ExtensionClick(i),
         // Pencere düğmeleri `window_command` ile işlenir.
         Target::Minimize | Target::Maximize | Target::CloseWindow => UserEvent::FocusPage,
+        // Şerit kaydırma okları pencerede işlenir.
+        Target::TabsLeft | Target::TabsRight => UserEvent::FocusPage,
     }
 }
 
@@ -2424,6 +2469,14 @@ unsafe extern "system" fn main_proc(
                 c.set_pointer(pointer);
                 // Açık paneli kilide tıklayarak kapatmak: panel basışta
                 // kapandı, bırakınca yeniden açılmasın.
+                if let Some(t @ (Target::TabsLeft | Target::TabsRight)) = target
+                    && pressed == target
+                {
+                    c.scroll_tabs(t == Target::TabsRight);
+                    drop(c);
+                    ReleaseCapture();
+                    return 0;
+                }
                 let toggled_off = (target == Some(Target::Site) && c.site_just_closed())
                     || (target == Some(Target::Downloads) && c.downloads_just_closed());
                 drop(c);
